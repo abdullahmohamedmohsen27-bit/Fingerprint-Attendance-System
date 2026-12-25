@@ -100,11 +100,11 @@ The firmware and cloud scripts were tested with host-based unit tests, a regress
 
 Team 26 — CSC2104 Computer Architecture
 
-- Abdullah Mohamed
-- Mustafa Sadek
-- Nour Ali
-- Mohamed Ahmed
-- Huda Mahmoud
+- Abdullah Mohamed 692501239
+- Mustafa Sadek 692501335
+- Nour Ali 692500506
+- Mohamed Ahmed 692501267
+- Huda Mahmoud 692501209
 
 ## Security note
 
