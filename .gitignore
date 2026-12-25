@@ -1,0 +1,14 @@
+# Arduino / build output
+build/
+*.bin
+*.elf
+*.o
+
+# Never commit real class lists or secrets
+*.xlsx
+*.csv
+secrets.h
+
+# OS files
+.DS_Store
+Thumbs.db

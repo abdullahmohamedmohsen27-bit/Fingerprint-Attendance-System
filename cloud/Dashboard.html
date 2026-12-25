@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Attendance dashboard</title>
+<!--
+  M11 dashboard  -  plain HTML + CSS + JavaScript, no framework, no external file.
+  Served by DashboardServer.gs (M11_page_).  The one Apps Script print-tag in the script block below is filled in by the server.
+  Data: google.script.run.getDashboardData(date, group, {key, session})   (DashboardServer.gs)
+-->
+<style>
+  :root {
+    --bg:#f5f6f8; --card:#ffffff; --ink:#1d2430; --muted:#5d6878; --line:#dde1e8; --accent:#1f5fbf;
+    --ok:#1e7d46; --okbg:#e3f4ea; --bad:#b3261e; --badbg:#fbe7e5; --warn:#8a5a00; --warnbg:#fff1d6; --idle:#6b7380; --idlebg:#eceef2;
+    --bar-ok:#2e9e5b; --bar-bad:#d1453b; --bar-pend:#e0a021; --bar-idle:#9aa3b0; --bar-open:#4b84d6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#14171c; --card:#1d2229; --ink:#e8ecf2; --muted:#9aa5b5; --line:#313945; --accent:#7ab0ff;
+      --ok:#6fd49a; --okbg:#173326; --bad:#ff8f86; --badbg:#3b1d1a; --warn:#f1c25b; --warnbg:#3a2d10; --idle:#aab3c0; --idlebg:#2a303a;
+      --bar-ok:#46b573; --bar-bad:#e5645a; --bar-pend:#e8b43f; --bar-idle:#6e7889; --bar-open:#6a9de6;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin:0; padding:0; }
+  body { font:15px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; background:var(--bg); color:var(--ink); overflow-x:hidden; }
+  .wrap { max-width:1000px; margin:0 auto; padding:12px; }
+  header { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; justify-content:space-between; margin-bottom:10px; }
+  h1 { font-size:20px; margin:0; }
+  .sub { color:var(--muted); font-size:13px; }
+  .live { display:flex; flex-wrap:wrap; gap:8px; align-items:center; font-size:13px; color:var(--muted); }
+  .pill { display:inline-block; padding:2px 10px; border-radius:999px; font-weight:600; font-size:12px; background:var(--idlebg); color:var(--idle); }
+  .pill.live-ok { background:var(--okbg); color:var(--ok); }
+  .pill.busy { background:var(--warnbg); color:var(--warn); }
+  .pill.err { background:var(--badbg); color:var(--bad); }
+  button { font:inherit; padding:6px 12px; border:1px solid var(--line); background:var(--card); color:var(--ink); border-radius:8px; cursor:pointer; min-height:36px; }
+  button:hover { border-color:var(--accent); }
+  button:focus-visible, select:focus-visible, input:focus-visible, th button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .filters { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; margin-bottom:10px; }
+  .filters label { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--muted); }
+  select, input[type=date] { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--ink); min-height:36px; max-width:100%; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:12px; color:var(--muted); }
+  .chips button { padding:2px 8px; min-height:28px; font-size:12px; }
+  .chips button[aria-pressed=true] { background:var(--accent); color:var(--card); border-color:var(--accent); }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit, minmax(140px, 1fr)); gap:10px; margin-bottom:10px; }
+  .stat { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; min-width:0; }
+  .stat .k { font-size:12px; color:var(--muted); }
+  .stat .v { font-size:26px; font-weight:700; line-height:1.15; overflow-wrap:anywhere; }
+  .stat .v.small { font-size:15px; padding-top:7px; }
+  section.box { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; margin-bottom:10px; min-width:0; }
+  section.box h2 { font-size:15px; margin:0 0 6px; }
+  .note { color:var(--muted); font-size:12px; }
+  #chartBox { width:100%; }
+  canvas { display:block; width:100%; }
+  .scroll { overflow-x:auto; -webkit-overflow-scrolling:touch; }
+  table { border-collapse:collapse; width:100%; font-size:14px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  td.name { max-width:180px; overflow:hidden; text-overflow:ellipsis; }
+  th { font-size:12px; color:var(--muted); font-weight:600; padding:0; }
+  th button { all:unset; display:block; box-sizing:border-box; width:100%; padding:8px; cursor:pointer; color:inherit; font-weight:inherit; }
+  th button:hover { color:var(--ink); }
+  th[aria-sort=ascending] button::after { content:" \25B2"; font-size:10px; }
+  th[aria-sort=descending] button::after { content:" \25BC"; font-size:10px; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; }
+  .b-Completed { background:var(--okbg); color:var(--ok); }
+  .b-Pending { background:var(--warnbg); color:var(--warn); }
+  .b-Absent { background:var(--idlebg); color:var(--idle); }
+  .e-Yes { color:var(--ok); font-weight:700; } .e-No { color:var(--bad); font-weight:700; }
+  #state { display:none; text-align:center; padding:28px 12px; color:var(--muted); }
+  #state.show { display:block; }
+  #state strong { display:block; font-size:16px; color:var(--ink); margin-bottom:4px; }
+  #state.error strong { color:var(--bad); }
+  .spinner { display:inline-block; width:18px; height:18px; border:3px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:spin .8s linear infinite; vertical-align:-3px; margin-right:6px; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation:none; } }
+  #banner { display:none; background:var(--badbg); color:var(--bad); border:1px solid var(--bad); border-radius:10px; padding:8px 12px; margin-bottom:10px; font-size:13px; }
+  #banner.show { display:block; }
+  footer { color:var(--muted); font-size:12px; padding:4px 2px 16px; }
+  .hide-sm { }
+  @media (max-width: 520px) {
+    .wrap { padding:6px; }
+    section.box { padding:8px 6px; }
+    h1 { font-size:18px; }
+    .hide-sm { display:none; }
+    th, td { padding-left:3px; padding-right:3px; }
+    th button { padding:8px 3px; }
+    table { font-size:12px; }
+    td.name { max-width:96px; white-space:normal; overflow-wrap:anywhere; text-overflow:clip; line-height:1.25; }
+    .badge { font-size:11px; padding:1px 5px; }
+    .stat .v { font-size:22px; }
+    .filters { gap:8px; }
+  }
+  [hidden] { display:none !important; }
+  .sr { position:absolute; left:-9999px; width:1px; height:1px; overflow:hidden; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div>
+      <h1>Attendance dashboard</h1>
+      <div class="sub" id="subtitle">Live view of the scans written by the board</div>
+    </div>
+    <div class="live" aria-live="polite">
+      <span class="pill" id="pill">Loading</span>
+      <span id="updated"></span>
+      <button type="button" id="refresh">Refresh now</button>
+    </div>
+  </header>
+
+  <div id="banner" role="alert"></div>
+
+  <div class="filters">
+    <label>Date <input type="date" id="fDate"></label>
+    <label>Group <select id="fGroup"></select></label>
+    <label id="fSessionWrap" hidden>Session <select id="fSession"></select></label>
+    <div class="chips" id="dateChips" aria-label="Days with scans"></div>
+  </div>
+
+  <div id="state" role="status"></div>
+
+  <div id="content">
+    <div class="cards" id="cards">
+      <div class="stat"><div class="k">Students in group</div><div class="v" id="cEnrolled">–</div></div>
+      <div class="stat"><div class="k">Checked in</div><div class="v" id="cIn">–</div></div>
+      <div class="stat"><div class="k">Completed (checked out)</div><div class="v" id="cDone">–</div></div>
+      <div class="stat"><div class="k">Pending check-out</div><div class="v" id="cPend">–</div></div>
+      <div class="stat"><div class="k">Average minutes</div><div class="v" id="cAvg">–</div></div>
+    </div>
+
+    <section class="box">
+      <h2>Duration per student</h2>
+      <div class="note" id="thrNote">Threshold: –</div>
+      <div id="chartBox"><canvas id="chart" role="img" aria-label="Bar chart of minutes per student"></canvas></div>
+      <div class="note">✓ earned the mark &nbsp; ✗ not earned &nbsp; … still inside (pending) &nbsp; – no check-in &nbsp; The dashed line is the required time.</div>
+    </section>
+
+    <section class="box">
+      <h2 id="tableTitle">Students</h2>
+      <div class="scroll">
+        <table id="tbl">
+          <thead><tr id="thead"></tr></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <footer id="foot"></footer>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  var CFG = <?!= cfgJson ?>;                     // {key, refreshMs, version, dataUrl}   (filled in by DashboardServer.gs)
+  var REFRESH_MS = Number(CFG && CFG.refreshMs) > 0 ? Number(CFG.refreshMs) : 30000;
+  var TIMEOUT_MS = 20000;
+
+  /* ---------- pure helpers (also used by the tests) ---------- */
+
+  var COLS = [
+    { key: 'name',    label: 'Name',      get: function (s) { return s.name; } },
+    { key: 'id',      label: 'Student ID', get: function (s) { return s.id; }, cls: 'hide-sm' },
+    { key: 'inAt',    label: 'In',        get: function (s) { return s.inAt; }, num: true },
+    { key: 'outAt',   label: 'Out',       get: function (s) { return s.outAt; }, num: true },
+    { key: 'minutes', label: 'Min',       get: function (s) { return s.minutes; }, num: true },
+    { key: 'state',   label: 'Status',    get: function (s) { return s.state; } },
+    { key: 'earned',  label: 'Mark',      get: function (s) { return s.earned; } }
+  ];
+
+  function fmtMin(v) {                              // 2 decimals like Session View (80.00 -> 80, 112.11667 -> 112.12)
+    if (v === null || v === undefined || v === '') return '–';
+    return String(Math.round(Number(v) * 100) / 100);
+  }
+  function hhmm(t) { return t ? t.slice(0, 5) : '–'; }
+
+  function isBlank(v) { return v === null || v === undefined || v === ''; }
+  function compare(a, b, dir) {                     // blanks always last
+    var ab = isBlank(a), bb = isBlank(b);
+    if (ab && bb) return 0;
+    if (ab) return 1;
+    if (bb) return -1;
+    var r = (typeof a === 'number' && typeof b === 'number') ? a - b : String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' });
+    return dir === 'descending' ? -r : r;
+  }
+  function sortRows(rows, key, dir) {               // stable; key null = sheet order
+    var col = COLS.filter(function (c) { return c.key === key; })[0];
+    var idx = rows.map(function (r, i) { return { r: r, i: i }; });
+    if (col) idx.sort(function (x, y) { return compare(col.get(x.r), col.get(y.r), dir) || (x.i - y.i); });
+    return idx.map(function (x) { return x.r; });
+  }
+  function nextSort(cur, key) {                     // click on a header: ascending -> descending -> ascending
+    if (cur.key === key) return { key: key, dir: cur.dir === 'ascending' ? 'descending' : 'ascending' };
+    return { key: key, dir: 'ascending' };
+  }
+  function barKind(s, closed) {
+    if (s.state === 'Absent') return 'idle';
+    if (s.state === 'Pending') return 'pend';
+    if (!closed) return 'open';
+    return s.earned === 'Yes' ? 'ok' : 'bad';
+  }
+  function barMark(kind) { return { ok: ' ✓', bad: ' ✗', pend: ' …', idle: ' –', open: '' }[kind]; }
+
+  /* ---------- state ---------- */
+
+  var $ = function (id) { return document.getElementById(id); };
+  var S = {
+    date: '', group: '', session: '',
+    data: null, sort: { key: null, dir: 'ascending' },
+    seq: 0, inFlight: false, timer: null, tick: null, nextAt: 0, watchdog: null,
+    cache: {}, prefetched: {}, lastOkAt: 0, everLoaded: false
+  };
+
+  function cacheKey(date, group, session) { return [date || '', group || '', session || ''].join('|'); }
+
+  /* ---------- transport ---------- */
+
+  function callServer(q, ok, fail) {
+    var opts = { key: CFG.key, session: q.session || '' };
+    if (window.google && google.script && google.script.run) {
+      google.script.run.withSuccessHandler(ok)
+        .withFailureHandler(function (e) { fail(e && e.message ? e.message : String(e)); })
+        .getDashboardData(q.date || '', q.group || '', opts);
+    } else if (CFG.dataUrl && window.fetch) {
+      var u = CFG.dataUrl + '?action=dashboard_data&key=' + encodeURIComponent(CFG.key) + '&date=' + encodeURIComponent(q.date || '') +
+              '&group=' + encodeURIComponent(q.group || '') + '&session=' + encodeURIComponent(q.session || '');
+      fetch(u).then(function (r) { return r.json(); }).then(ok, function (e) { fail(String(e && e.message || e)); });
+    } else {
+      fail('This page must be opened from the Apps Script web app link.');
+    }
+  }
+
+  /* ---------- loading ---------- */
+
+  function setPill(kind, text) { var p = $('pill'); p.className = 'pill' + (kind ? ' ' + kind : ''); p.textContent = text; }
+
+  function load(reason) {
+    if (S.inFlight) { return; }
+    S.inFlight = true;
+    var mySeq = ++S.seq, q = { date: S.date, group: S.group, session: S.session };
+    var key = cacheKey(q.date, q.group, q.session);
+    if (!S.everLoaded) { showState('loading', 'Loading attendance…'); }
+    else { setPill('busy', 'Updating'); }
+    clearTimeout(S.watchdog);
+    S.watchdog = setTimeout(function () { if (mySeq === S.seq && S.inFlight) { finish(mySeq, key, q, null, 'The server did not answer within ' + (TIMEOUT_MS / 1000) + ' s.'); } }, TIMEOUT_MS);
+    callServer(q, function (res) { finish(mySeq, key, q, res, null); }, function (msg) { finish(mySeq, key, q, null, msg); });
+  }
+
+  function finish(mySeq, key, q, res, errMsg) {
+    if (mySeq !== S.seq) return;                      // a newer request replaced this one
+    S.inFlight = false; clearTimeout(S.watchdog);
+    var err = errMsg || (!res ? 'Empty answer from the server.' : (res.ok === false ? (res.error || 'Server error') : null));
+    if (err) { showError(err); return; }
+    S.lastOkAt = Date.now(); S.everLoaded = true;
+    S.cache[key] = res;
+    if (q.date === S.date && q.group === S.group && q.session === S.session) {
+      S.date = res.date; S.group = res.group; S.session = res.session;   // the server resolved '' to the latest day / default group
+      S.cache[cacheKey(res.date, res.group, res.session)] = res;
+      S.data = res; render(res);
+      prefetchOthers(res);
+    }
+  }
+
+  function prefetchOthers(res) {                      // so that a change of group is instant
+    var k = res.date + '|' + res.groups.join(',');
+    if (S.prefetched[k]) return; S.prefetched[k] = true;
+    res.groups.forEach(function (g) {
+      if (g === res.group || S.cache[cacheKey(res.date, g, res.session)]) return;
+      callServer({ date: res.date, group: g, session: res.session }, function (r) {
+        if (r && r.ok !== false) S.cache[cacheKey(r.date, r.group, r.session)] = r;
+      }, function () {});
+    });
+  }
+
+  function showError(msg) {
+    setPill('err', 'Error');
+    var b = $('banner');
+    if (S.data) {                                      // keep the last numbers on screen, marked as old
+      b.textContent = 'Could not refresh: ' + msg + ' The numbers below are from ' + $('updated').getAttribute('data-time') + '. Retrying automatically.';
+      b.className = 'show';
+    } else {
+      showState('error', 'Could not load the dashboard', msg + ' — press “Refresh now” to try again.');
+    }
+  }
+
+  function showState(kind, title, detail) {
+    var st = $('state');
+    st.className = 'show ' + kind;
+    st.textContent = '';
+    var strong = document.createElement('strong');
+    if (kind === 'loading') { var sp = document.createElement('span'); sp.className = 'spinner'; strong.appendChild(sp); }
+    strong.appendChild(document.createTextNode(title));
+    st.appendChild(strong);
+    if (detail) st.appendChild(document.createTextNode(detail));
+    $('content').style.display = 'none';
+    if (kind === 'loading') setPill('busy', 'Loading');
+  }
+  function hideState() { var st = $('state'); st.className = ''; st.textContent = ''; $('content').style.display = ''; }
+
+  /* ---------- render ---------- */
+
+  function render(d) {
+    $('banner').className = ''; $('banner').textContent = '';
+    setPill('live-ok', 'Live');
+    $('updated').textContent = 'Updated ' + d.generatedText;
+    $('updated').setAttribute('data-time', d.generatedText);
+    renderFilters(d);
+
+    if (!d.groups.length) { showState('empty', 'No students yet', d.emptyReason); return; }
+    $('cEnrolled').textContent = d.cards.enrolled;
+    if (d.empty) {
+      showState('empty', 'No attendance for this selection', d.emptyReason + ' Pick another date or group' + (d.dates.length ? ' (days with scans: ' + d.dates.slice(0, 5).join(', ') + ').' : '.'));
+      $('foot').textContent = footText(d);
+      return;
+    }
+    hideState();
+    $('cIn').textContent = d.cards.checkedIn;
+    $('cDone').textContent = d.cards.completed;
+    $('cPend').textContent = d.cards.pending;
+    var avg = $('cAvg');
+    avg.textContent = d.cards.average === null ? d.averageLabel : d.cards.average;
+    avg.className = 'v' + (d.cards.average === null ? ' small' : '');
+    $('thrNote').textContent = 'Session ' + d.session + ' (' + d.status + ') · group ' + d.group + ' · threshold ' + (d.threshold || '–') +
+      ' · required ' + (d.required === null ? '– (awaiting check-out)' : d.required + ' min');
+    $('tableTitle').textContent = 'Students · ' + d.group + ' · ' + d.session;
+    renderTable(d);
+    drawChart();
+    $('foot').textContent = footText(d);
+  }
+
+  function footText(d) {
+    return 'Server time ' + d.generatedText + ' · ' + d.scanCount + ' valid scan' + (d.scanCount === 1 ? '' : 's') +
+      (d.lastScan ? ' · last scan ' + d.lastScan : '') + ' · read in ' + d.ms + ' ms · refreshes every ' + (REFRESH_MS / 1000) + ' s · ' + (d.version || '');
+  }
+
+  function renderFilters(d) {
+    var date = $('fDate'); if (date.value !== d.date) date.value = d.date;
+    var g = $('fGroup'); g.textContent = '';
+    d.groups.forEach(function (x) { var o = document.createElement('option'); o.value = x; o.textContent = x; if (x === d.group) o.selected = true; g.appendChild(o); });
+    var wrap = $('fSessionWrap'), sel = $('fSession'); sel.textContent = '';
+    wrap.hidden = d.sessions.length < 2;
+    d.sessions.forEach(function (x) { var o = document.createElement('option'); o.value = x.code; o.textContent = x.code + ' (' + x.status + ')'; if (x.code === d.session) o.selected = true; sel.appendChild(o); });
+    var chips = $('dateChips'); chips.textContent = '';
+    if (d.dates.length) {
+      var lbl = document.createElement('span'); lbl.textContent = 'Days with scans:'; chips.appendChild(lbl);
+      d.dates.slice(0, 5).forEach(function (x) {
+        var b = document.createElement('button'); b.type = 'button'; b.textContent = x; b.setAttribute('aria-pressed', x === d.date ? 'true' : 'false');
+        b.addEventListener('click', function () { setFilter({ date: x, session: '' }); });
+        chips.appendChild(b);
+      });
+    }
+  }
+
+  function currentRows() { return S.data ? sortRows(S.data.students, S.sort.key, S.sort.dir) : []; }
+
+  function renderTable(d) {
+    var head = $('thead'); head.textContent = '';
+    COLS.forEach(function (c) {
+      var th = document.createElement('th'); th.scope = 'col';
+      th.className = (c.num ? 'num ' : '') + (c.cls || '');
+      th.setAttribute('aria-sort', S.sort.key === c.key ? S.sort.dir : 'none');
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = c.label;
+      b.setAttribute('data-key', c.key);
+      b.addEventListener('click', function () { S.sort = nextSort(S.sort, c.key); renderTable(S.data); drawChart(); });
+      th.appendChild(b); head.appendChild(th);
+    });
+    var body = $('tbody'); body.textContent = '';
+    currentRows().forEach(function (s) {
+      var tr = document.createElement('tr');
+      COLS.forEach(function (c) {
+        var td = document.createElement('td'); td.className = (c.num ? 'num ' : '') + (c.cls || '') + (c.key === 'name' ? ' name' : '');
+        if (c.key === 'name') { td.textContent = s.name; td.title = s.name; }
+        else if (c.key === 'id') td.textContent = s.id;
+        else if (c.key === 'inAt') td.textContent = hhmm(s.inText);
+        else if (c.key === 'outAt') td.textContent = hhmm(s.outText);
+        else if (c.key === 'minutes') td.textContent = fmtMin(s.minutes);
+        else if (c.key === 'state') { var sp = document.createElement('span'); sp.className = 'badge b-' + s.state; sp.textContent = s.state; td.appendChild(sp); }
+        else if (c.key === 'earned') { td.textContent = s.earned === '' ? '–' : s.earned; if (s.earned) td.className += ' e-' + s.earned; }
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    });
+  }
+
+  /* ---------- chart (canvas) ---------- */
+
+  function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+
+  function drawChart() {
+    var d = S.data, cv = $('chart');
+    if (!d || d.empty || !cv) return;
+    var rows = currentRows(), closed = d.status === 'Closed';
+    var w = Math.max(240, $('chartBox').clientWidth), rowH = 26, top = 20, h = top + rows.length * rowH + 6;
+    var dpr = window.devicePixelRatio || 1;
+    cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); cv.style.height = h + 'px';
+    var g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    g.font = '12px system-ui, Arial, sans-serif'; g.textBaseline = 'middle';
+
+    var labelW = Math.min(110, Math.round(w * 0.3)), right = 64, x0 = labelW + 6, span = Math.max(40, w - x0 - right);
+    var max = 1;
+    rows.forEach(function (s) { if (typeof s.minutes === 'number' && s.minutes > max) max = s.minutes; });
+    if (typeof d.required === 'number' && d.required * 1.15 > max) max = d.required * 1.15;
+    max = max * 1.05;
+    var scale = function (v) { return x0 + span * (v / max); };
+
+    g.fillStyle = cssVar('--muted'); g.strokeStyle = cssVar('--line'); g.lineWidth = 1;
+    g.beginPath(); g.moveTo(x0 + 0.5, top - 4); g.lineTo(x0 + 0.5, h - 4); g.stroke();
+
+    rows.forEach(function (s, i) {
+      var y = top + i * rowH + rowH / 2, kind = barKind(s, closed);
+      g.fillStyle = cssVar('--ink'); g.textAlign = 'left';
+      g.fillText(fit(g, s.name, labelW), 2, y);
+      var len = (typeof s.minutes === 'number' && s.minutes > 0) ? scale(s.minutes) - x0 : 0;
+      if (len > 0) { g.fillStyle = cssVar('--bar-' + kind); g.fillRect(x0 + 1, y - 7, Math.max(2, len), 14); }
+      g.fillStyle = cssVar('--muted');
+      g.fillText(fmtMin(s.minutes === 0 && kind === 'idle' ? null : s.minutes) + barMark(kind), x0 + 6 + Math.max(2, len), y);
+    });
+
+    if (typeof d.required === 'number' && d.required > 0) {          // current threshold
+      var xr = Math.round(scale(d.required)) + 0.5;
+      g.save(); g.setLineDash([5, 4]); g.strokeStyle = cssVar('--accent'); g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(xr, top - 6); g.lineTo(xr, h - 4); g.stroke(); g.restore();
+      g.fillStyle = cssVar('--accent'); g.textAlign = xr > w - 90 ? 'right' : 'left';
+      g.fillText('required ' + d.required + ' min (' + d.threshold + ')', xr + (xr > w - 90 ? -4 : 4), 8);
+    }
+    cv.setAttribute('aria-label', 'Bar chart of minutes per student, session ' + d.session + ', group ' + d.group + '. ' +
+      d.cards.completed + ' completed, ' + d.cards.pending + ' pending. Required ' + (d.required === null ? 'not yet known' : d.required + ' minutes') + '.');
+  }
+  function fit(g, text, maxW) {
+    if (g.measureText(text).width <= maxW) return text;
+    var t = text; while (t.length > 1 && g.measureText(t + '…').width > maxW) t = t.slice(0, -1);
+    return t + '…';
+  }
+
+  /* ---------- filters, refresh, timers ---------- */
+
+  function setFilter(patch) {
+    if (patch.date !== undefined) S.date = patch.date;
+    if (patch.group !== undefined) S.group = patch.group;
+    if (patch.session !== undefined) S.session = patch.session;
+    var hit = S.cache[cacheKey(S.date, S.group, S.session)] || (S.session === '' ? firstCache(S.date, S.group) : null);
+    if (hit) { S.data = hit; S.session = hit.session; render(hit); setPill('busy', 'Updating'); }   // instant: show the last known numbers, then refresh
+    S.inFlight = false; load('filter'); restartTimer();
+  }
+  function firstCache(date, group) {
+    var best = null;
+    Object.keys(S.cache).forEach(function (k) { var v = S.cache[k]; if (v.date === date && v.group === group && (!best || v.generatedAt > best.generatedAt)) best = v; });
+    return best;
+  }
+
+  function restartTimer() {
+    clearInterval(S.timer); clearInterval(S.tick);
+    S.nextAt = Date.now() + REFRESH_MS;
+    S.timer = setInterval(function () { S.nextAt = Date.now() + REFRESH_MS; S.inFlight = false; load('auto'); }, REFRESH_MS);
+    S.tick = setInterval(function () {
+      var s = Math.max(0, Math.round((S.nextAt - Date.now()) / 1000));
+      var u = $('updated'), t = u.getAttribute('data-time');
+      if (t) u.textContent = 'Updated ' + t + ' · next in ' + s + ' s';
+    }, 1000);
+  }
+
+  function wire() {
+    $('refresh').addEventListener('click', function () { S.inFlight = false; load('button'); restartTimer(); });
+    $('fDate').addEventListener('change', function () { setFilter({ date: this.value, session: '' }); });
+    $('fGroup').addEventListener('change', function () { setFilter({ group: this.value }); });
+    $('fSession').addEventListener('change', function () { setFilter({ session: this.value }); });
+    var raf = 0;
+    window.addEventListener('resize', function () { cancelAnimationFrame(raf); raf = requestAnimationFrame(drawChart); });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && Date.now() - S.lastOkAt > REFRESH_MS / 2) { S.inFlight = false; load('visible'); restartTimer(); } });
+  }
+
+  function start() {
+    wire(); load('start'); restartTimer();
+  }
+
+  window.M11 = { sortRows: sortRows, nextSort: nextSort, fmtMin: fmtMin, barKind: barKind, compare: compare, COLS: COLS, state: S, load: load, drawChart: drawChart };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
+</script>
+</body>
+</html>

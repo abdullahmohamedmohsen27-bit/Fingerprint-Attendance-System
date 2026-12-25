@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+  body { font-family: Arial, sans-serif; font-size: 13px; color: #1f2933; margin: 0; padding: 4px 2px; }
+  h3 { font-size: 14px; margin: 10px 0 6px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+  .muted { color: #5f6b76; font-size: 12px; }
+  button { font-size: 13px; padding: 6px 14px; border-radius: 4px; border: 1px solid #0F6E56; background: #fff; color: #0F6E56; cursor: pointer; }
+  button.main { background: #0F6E56; color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
+  #msg { white-space: pre-wrap; padding: 8px 10px; border-radius: 4px; margin: 8px 0; display: none; }
+  #msg.ok { display: block; background: #e8f5ef; border: 1px solid #9fd5bf; }
+  #msg.err { display: block; background: #fdecea; border: 1px solid #f3b4ad; color: #8a1c12; }
+  #msg.info { display: block; background: #eef2fb; border: 1px solid #b9c8ec; }
+  table { border-collapse: collapse; width: 100%; font-size: 12px; margin-top: 6px; }
+  th, td { border: 1px solid #d5dbe0; padding: 3px 6px; text-align: left; }
+  th { background: #f2f5f7; }
+  select, input[type=file] { font-size: 13px; }
+</style>
+</head>
+<body>
+  <div class="muted">Load the whole class list at once. Students already in the sheet keep their row and their fingerprint slot; new students get the next free slots (1-999). The full names stay in the sheet. The TA's own Excel (Group | Name | ID | W1..W12, a group row before each group) works as it is.</div>
+
+  <h3>1. Choose the Excel or CSV file</h3>
+  <div class="row">
+    <input type="file" id="file" accept=".xlsx,.xls,.csv">
+    <select id="tab" style="display:none" aria-label="Sheet in the file"></select>
+    <a href="#" id="tpl" class="muted">Download a template</a>
+  </div>
+  <div class="muted">Needs a header row with an ID column and a name column (StudentID / ID, FullName / Name; optional GroupName / Group).</div>
+
+  <div id="subjBox" style="display:none">
+  <h3>Subject of this list</h3>
+  <div class="row">
+    <select id="subj" aria-label="Subject"></select>
+    <span id="newSubj" style="display:none">
+      <input id="sname" placeholder="Subject name, e.g. Math 3" style="width:180px">
+      <input id="scode" placeholder="Code" maxlength="8" style="width:70px" title="Short code used in the lectures, e.g. MATH3, CA, AI">
+    </span>
+  </div>
+  <div class="muted">Each TA imports his own subject. The other subjects are not touched.</div>
+  </div>
+
+  <h3>2. Options</h3>
+  <div class="row">
+    <label><input type="radio" name="mode" value="merge" checked> Add new students and update names</label>
+  </div>
+  <div class="row">
+    <label><input type="radio" name="mode" value="replace"> Replace the list (students missing from the file are removed, unless they already have scans or marks)</label>
+  </div>
+  <div class="row">
+    <label for="grp">Only these groups<br><span class="muted">none picked = all groups<br>Ctrl / Cmd + click for several</span></label>
+    <select id="grp" multiple size="6" style="min-width:160px"></select>
+    <button id="none" type="button">Clear</button>
+  </div>
+
+  <div class="row">
+    <button id="prev" disabled>Preview</button>
+    <button id="go" class="main" disabled>Import</button>
+    <button id="close" onclick="google.script.host.close()">Close</button>
+  </div>
+  <div id="msg" role="status"></div>
+  <div id="table"></div>
+
+<script>
+  var rows = null, book = null, previewed = false;
+  var $ = function (id) { return document.getElementById(id); };
+
+  function show(kind, text) { var m = $('msg'); m.className = kind; m.textContent = text; }
+  function mode() { return document.querySelector('input[name=mode]:checked').value; }
+  function picked() { return Array.prototype.filter.call($('grp').options, function (o) { return o.selected; }).map(function (o) { return o.value; }); }
+  var subjOn = false;
+  function subjCode() { var v = $('subj').value; return v === '+' ? $('scode').value.trim().toUpperCase() : v; }
+  function opts(dry) {
+    var o = { mode: mode(), dryRun: dry, onlyGroups: picked() };
+    if (subjOn) { o.subject = subjCode(); if ($('subj').value === '+') o.subjectName = $('sname').value.trim(); }
+    return o;
+  }
+  function codeFor(n) {
+    var w = n.replace(/[^A-Za-z0-9 ]/g, ' ').split(/\s+/).filter(function (x) { return x; });
+    if (!w.length) return '';
+    if (w.length === 1) return w[0].toUpperCase().slice(0, 8);
+    if (w.length === 2 && /^\d+$/.test(w[1])) return (w[0].slice(0, 6) + w[1]).toUpperCase().slice(0, 8);
+    return w.map(function (x) { return /^\d+$/.test(x) ? x : x[0]; }).join('').toUpperCase().slice(0, 8);
+  }
+  function showSubjects(info) {
+    if (!info || !info.on) return;
+    subjOn = true; $('subjBox').style.display = '';
+    $('subj').innerHTML = '<option value="">- choose the subject -</option>' +
+      info.subjects.map(function (x) { return '<option value="' + x.code + '">' + x.code + ' - ' + String(x.name).replace(/</g, '&lt;') + '</option>'; }).join('') +
+      '<option value="+">+ New subject...</option>';
+    if (!info.subjects.length) { $('subj').value = '+'; $('newSubj').style.display = ''; }
+  }
+  if (window.google && google.script && google.script.run) google.script.run.withSuccessHandler(showSubjects).withFailureHandler(function () {}).SJ_dialogInfo();
+
+  // plain values only (google.script.run refuses Date objects)
+  function clean(r) { return r.map(function (row) { return row.map(function (v) {
+    if (v === null || v === undefined) return '';
+    if (typeof v === 'number' || typeof v === 'string') return v;
+    return String(v); }); }); }
+
+  function loadTab(name) {
+    var ws = book.Sheets[name];
+    rows = clean(XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: '' }));
+    previewed = false; $('go').disabled = true; $('prev').disabled = !rows.length;
+    $('table').innerHTML = '';
+    show('info', rows.length + ' row(s) read from "' + name + '". Press Preview.');
+  }
+
+  $('file').addEventListener('change', function () {
+    var f = this.files[0]; if (!f) return;
+    if (typeof XLSX === 'undefined') { show('err', 'The Excel reader could not load (no internet?). Use the menu "Import from the Import tab" instead.'); return; }
+    var rd = new FileReader(), csv = /\.csv$/i.test(f.name);
+    rd.onload = function (e) {
+      try {
+        book = csv ? XLSX.read(e.target.result, { type: 'string' }) : XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+        var names = book.SheetNames;
+        $('tab').innerHTML = names.map(function (n) { return '<option>' + n.replace(/</g, '&lt;') + '</option>'; }).join('');
+        $('tab').style.display = names.length > 1 ? '' : 'none';
+        loadTab(names[0]);
+      } catch (err) { show('err', 'Could not read this file: ' + err.message); }
+    };
+    if (csv) rd.readAsText(f, 'UTF-8'); else rd.readAsArrayBuffer(f);
+  });
+  $('tab').addEventListener('change', function () { loadTab(this.value); });
+  $('subj').addEventListener('change', function () { $('newSubj').style.display = this.value === '+' ? '' : 'none'; previewed = false; $('go').disabled = true; });
+  $('sname').addEventListener('input', function () { $('scode').value = codeFor(this.value); previewed = false; $('go').disabled = true; });
+  $('scode').addEventListener('input', function () { previewed = false; $('go').disabled = true; });
+  Array.prototype.forEach.call(document.querySelectorAll('input[name=mode]'), function (r) { r.addEventListener('change', function () { previewed = false; $('go').disabled = true; }); });
+  $('grp').addEventListener('change', function () { previewed = false; $('go').disabled = true; });
+  $('none').addEventListener('click', function () { Array.prototype.forEach.call($('grp').options, function (o) { o.selected = false; }); previewed = false; $('go').disabled = true; });
+
+  function summary(r) {
+    var t = (r.subject ? 'Subject: ' + r.subject + (r.newSubject ? ' (new: ' + r.subjectName + ')' : '') + '\n' : '') + 'Columns: ' + r.columns + '\n' +
+      (r.dryRun ? 'Will add ' : 'Added ') + r.added.length + ', update ' + r.updated.length + ', unchanged ' + r.unchanged +
+      (r.mode === 'replace' ? ', remove ' + r.removed.length : '') + '.  Students after: ' + r.total + (r.subject ? ' in ' + r.subject + '.' : ' of 999.');
+    if (r.boards) t += '\nPeople on board 1: ' + r.boards[1] + ', on board 2: ' + r.boards[2] + ' (max 999 each, all subjects).';
+    if (r.groupsList && r.groupsList.length) t += '\nGroups in the file: ' + r.groupsList.length;
+    if (r.weeksFound) t += '\nWeeks W1..W12 found: ' + r.weeksFound + ' (kept for the Attendance Section)';
+    if (r.kept.length) t += '\nKept (they have records): ' + r.kept.join(', ');
+    if (r.removed.length) t += '\nRemoved: ' + r.removed.join(', ');
+    if (r.otherGroup) t += '\n' + r.otherGroup + ' row(s) of other groups left out.';
+    r.problems.forEach(function (p) { t += '\n' + p; });
+    if (r.marksNote) t += '\n' + r.marksNote;
+    if (r.weekly) t += '\n' + r.weekly;
+    return t;
+  }
+  function table(r) {
+    var hd = r.previewHeader || ['Row', 'StudentID', 'FullName', 'Group', 'FingerprintID'];
+    var h = '<table><tr>' + hd.map(function (x) { return '<th>' + x + '</th>'; }).join('') + '</tr>';
+    r.preview.forEach(function (p) { h += '<tr>' + p.map(function (v) { return '<td>' + String(v).replace(/</g, '&lt;') + '</td>'; }).join('') + '</tr>'; });
+    $('table').innerHTML = h + '</table>';
+  }
+  function fillGroups(r) {
+    var keep = picked(), g = r.groupsList || Object.keys(r.groupsFound || {});
+    $('grp').innerHTML = g.map(function (n) { var v = String(n).replace(/"/g, ''); return '<option value="' + v + '">' + v.replace(/</g, '&lt;') + ' (' + r.groupsFound[n] + ')</option>'; }).join('');
+    Array.prototype.forEach.call($('grp').options, function (o) { o.selected = keep.indexOf(o.value) >= 0; });
+  }
+
+  $('prev').addEventListener('click', function () {
+    if (subjOn && !subjCode()) { show('err', 'Choose the subject of this list first (or + New subject).'); return; }
+    show('info', 'Checking...'); $('prev').disabled = true;
+    google.script.run.withSuccessHandler(function (r) {
+      $('prev').disabled = false;
+      if (!r.ok) { show('err', r.error); return; }
+      fillGroups(r); show('ok', summary(r)); table(r);
+      previewed = true; $('go').disabled = r.added.length + r.updated.length + r.removed.length === 0;
+      if ($('go').disabled) show('ok', summary(r) + '\nNothing to change.');
+    }).withFailureHandler(function (e) { $('prev').disabled = false; show('err', 'Error: ' + e.message); })
+      .M10_importStudents(rows, opts(true));
+  });
+
+  $('go').addEventListener('click', function () {
+    if (!previewed) { show('err', 'Press Preview first.'); return; }
+    show('info', 'Importing...'); $('go').disabled = true; $('prev').disabled = true;
+    google.script.run.withSuccessHandler(function (r) {
+      $('prev').disabled = false;
+      if (!r.ok) { show('err', r.error); return; }
+      show('ok', summary(r) + '\n\nDone. On the board: type WIFI PULL (or wait up to 5 min), then ENROLL ALL <group> (e.g. ENROLL ALL A1).' +
+        (r.subject ? '\nLectures of ' + r.subject + ': tab Lectures (Ready / Closed). Marks: tab Att ' + r.subject + '.' :
+         (r.weekly ? '' : '\nAll groups: menu M8 Attendance > Weekly attendance: set up / update tabs.')));
+      if (r.newSubject) google.script.run.withSuccessHandler(function (info) {      // keep the subject just made selected
+        showSubjects(info); $('subj').value = r.subject; $('newSubj').style.display = 'none'; $('go').disabled = true;
+      }).SJ_dialogInfo();
+      table(r); previewed = false;
+    }).withFailureHandler(function (e) { $('prev').disabled = false; show('err', 'Error: ' + e.message); })
+      .M10_importStudents(rows, opts(false));
+  });
+
+  $('tpl').addEventListener('click', function (e) {
+    e.preventDefault();
+    var csv = 'StudentID,FullName,GroupName\r\n692500001,Student Name One,H2\r\n692500002,Student Name Two,H2\r\n';
+    var a = document.createElement('a');
+    a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent('\ufeff' + csv);
+    a.download = 'class_list_template.csv'; document.body.appendChild(a); a.click(); a.remove();
+  });
+</script>
+</body>
+</html>

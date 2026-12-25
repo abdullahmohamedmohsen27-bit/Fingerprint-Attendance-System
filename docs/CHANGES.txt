@@ -1,0 +1,210 @@
+v6.2 (23 Dec 2026) - main/admin.cpp, attendance.cpp, storage.cpp, types.h, main.ino: lists taken in setup(), not before
+
+v6.1 (23 Dec 2026) - main/admin.cpp, attendance.cpp, storage.cpp (+ .h), main.ino: big lists on the heap (ESP32 link error fixed)
+
+v6 (20 Dec 2026) - all subjects in one Sheet, 2 boards
+  cloud/Subjects.gs (new), Code.gs, Import.gs, ImportDialog.html, DashboardServer.gs. main/ unchanged.
+  cloud/tests: subjects_test.js, import_browser_v6_test.js, bridge_v6.js, make_subjects_like.py + subjects_like.json,
+  ca_like_class.xlsx (fictional); sheet_fake.js keeps its last row (faster).
+
+v5 (20 Dec 2026) - all groups A1..O3, weeks W1..W12, 999 students on one board
+  cloud/Weekly.gs (new), Code.gs, Import.gs, ImportDialog.html, DashboardServer.gs; main/ every module (16-bit slots),
+  storage.cpp (50 per file + v4 move), fingerprint.cpp (index table), sync.cpp (pull pages), admin.cpp (groups).
+  cloud/tests: weekly_test.js, import_browser_v5_test.js, bridge_v5.js, make_ta_like.py + ta_like_rows.json / .xlsx (fictional).
+  Details and test results: LATEST_FIXES.txt.
+
+v4 (19 Dec 2026) - whole class from one Excel sheet
+  cloud/Import.gs, cloud/ImportDialog.html (new), cloud/Code.gs (menu), main/sync.cpp, main/admin.cpp,
+  main/fingerprint.cpp/.h, main/ui.cpp/.h, cloud/tests/import_test.js, import_browser_test.js, bridge_import.js (new).
+  Details and test results: LATEST_FIXES.txt.
+
+Changes compared with M1_TO_M8.zip (2026-12-05)
+
+cloud/Code.gs  (rewritten for the real course Sheet, same contract with the ESP32)
+  - writes into ScanLog A:D (EventID | SessionID | FingerprintID | ScannedAt as a real date);
+    the Sheet's own formulas (Check, Direction, Signed minutes) are never touched
+  - finds the next row from column A (E:G hold formulas down to row 501)
+  - SessionID by SCAN TIME: onEdit() records Ready/Closed changes in a new Session_Log tab;
+    offline scans synced later still land in the right session; no match -> UNASSIGNED + note
+  - roster pull reads Students as StudentID | FullName | GroupName | FingerprintID
+  - WIFI HELLO and "ScanLog full" go to a new Device_Log tab (ScanLog stays clean)
+  - stops safely at row 501 (error, no ack -> the board keeps the scans)
+  - status page shows names only with ?key=
+  - selfTest() runs on a temporary copy of ScanLog and deletes it
+  - removed: Raw_Log, Attendance and recalculate() (the Sheet's formulas do this)
+cloud/tests  new fake of the course Sheet incl. its ScanLog formulas; 32 + 20 checks
+main/sync.cpp, main/sync.h   WIFI HELLO message now says Device_Log (text only)
+All other firmware files: identical to the tested M7 folder.
+
+v2.6: self-test case 5 flushes before counting and prints the numbers
+v2.5: self-test case 5 uses Script Property WEBAPP_URL (the /exec link) if getUrl() gives /dev
+v2.4: self-test case 5 follows the 302 with a GET, exactly like the ESP32
+v2.3: self-test case 5 posts without a token (web app is open to Anyone)
+v2.2 (same day): ScanLog is a Google Sheets Table with a typed DATE_TIME column;
+  Apps Script reports the refusal late, so cells that already show a date are no longer formatted;
+  Code.gs no longer crashes on "You can't set the number format of cells in a typed column".
+
+==================== M9 (added) ====================
+cloud/Calc.gs (NEW)   M9 calculation engine, course-Sheet edition (M9-2.0-SessionView).
+                      Session View formulas stay the live calculator; Calc.gs recalculates
+                      every session from ScanLog + Students + threshold and proves it right.
+                      Writes ONLY tab M9_Report. Verified on the real Sheet:
+                      selfTest 7/7, perfTest 1 ms, checkSessionView 20/20, FST-9 PASS 0% and 50%.
+cloud/appsscript.json + scope script.scriptapp (needed by M9_installTriggers).
+cloud/tests/m9_test.js (NEW)  9/9 incl. 60 random messy lectures vs emulated Session View.
+main/                 unchanged from M1-M8 (your sync_config.h with the live URL + key).
+
+==================== M10 (added) ====================
+cloud/Setup.gs (NEW)  setupSpreadsheet([ss]): creates the 6 course tabs (Session View, Weekly Marks, Settings,
+                      Students, ScanLog, Approved) with exact headers, defaults and validation (threshold 0-100,
+                      Ready/Closed lists, FingerprintID 1-20). Safe to re-run: never overwrites a value, a formula
+                      or an existing validation. M10_selfTest() = 6 cases on a temporary spreadsheet.
+cloud/Stats.gs (NEW)  buildGroupReport([ss]): writes ONLY Group_Report + Student_Summary, using M9's own engine
+                      (M9_checks_ / M9_directions_ / M9_computeSession_ / M9_optsFor_). All groups in Students.
+                      M10_crossCheckM9() (group H2 identical to M9), M10_fst10().
+cloud/tests/m10_test.js (NEW)  34 checks incl. independent oracle on 25 random 3-group courses,
+                      M8 -> ScanLog -> M10 chain, 24 file load orders, no clashing global names.
+cloud/tests/sheet_fake.js      extended (blank spreadsheet, data validation); m8/m9/verify_link results unchanged.
+Code.gs, Calc.gs, appsscript.json, main/ : UNCHANGED (no new permission needed).
+
+---------- M10 review fixes (tested on a copy of the real course layout) ----------
+FIX 1 Setup.gs  On a tab that already exists, only ScanLog / Students get missing header cells.
+                Weekly Marks (title in merged A1:H1, headers on row 3), Approved, Session View and
+                Settings are never written. (Before: B1:I1 of Weekly Marks were filled.)
+FIX 2 Setup.gs  Validations are added only to tabs created in this run. (Before: a strict 1-20 rule
+                was added to Students!D2:D21 of the existing typed Table.)
+FIX 3 Stats.gs  A lecture counts only when it is Closed AND has at least one valid scan.
+                (Before: CAH2002-CAH2005, Closed but never held, counted as absences -> 20 % attendance.)
+tests/m10_test.js case 5 oracle follows FIX 3.   Results: m10 34/34, m8 33/33, m9 9/9, link 20/20.
+
+
+==================== M11 (added) ====================
+cloud/DashboardServer.gs   (NEW)  getDashboardData(date, group[, {key, session}]) + the two web routes. Reads through M10_read_ and
+                      computes with M9's own engine (M9_computeSession_, M9_optsFor_, M9_round_), so the numbers are the
+                      numbers of Session View / M9_Report (group H2) and of Group_Report (every group). WRITES NOTHING.
+                      M11_selfTest() 7/7, M11_fst11(), M11_crossCheckM9().
+cloud/Dashboard.html (NEW)  the page: plain HTML + CSS + JavaScript (no framework, no external file).
+                      Date + Group (+ Session when a day has two) filters, 5 summary cards, sortable student table,
+                      duration bar chart on a canvas with the current threshold line, auto-refresh every 30 s + button,
+                      loading / empty / error states, 360 px phone layout, light + dark.
+cloud/Code.gs        2 routes + 2 comment lines (nothing else changed):
+                        doGet:      ?action=dashboard       -> M11_page_(p)
+                        handleGet_: ?action=dashboard_data  -> M11_dataReply_(p)
+                      ping / pull / POST / status page / onEdit are byte-for-byte the same code as in M10.
+cloud/tests/m11_test.js          (NEW) 39 checks incl. 40 random messy lectures against an oracle written from the sheet's
+                                 own ScanLog formulas, Group_Report cross-check, M8 POST -> ScanLog -> dashboard chain.
+cloud/tests/m11_browser_test.js  (NEW, optional: needs Playwright) 32 checks in headless Chromium: the 7 self-test cases of
+                                 the module sheet + FST-11, on the REAL page against the REAL DashboardServer.gs.
+main/, Setup.gs, Stats.gs, Calc.gs, appsscript.json: UNCHANGED (no new permission, no new URL).
+Security: the page and the data need ?key=<SYNC_KEY> (same secret as the board). Wrong key -> a page without names.
+
+---------- M11 review fixes ----------
+FIX 1 DashboardServer.gs  The dashboard has its OWN key: Script Property DASHBOARD_KEY (made by M11_setupDashboardKey,
+                    which also writes the instructor's link in the Execution log). The ESP32's SYNC_KEY no longer
+                    opens the dashboard, and the dashboard key cannot send scans. No DASHBOARD_KEY -> page closed.
+FIX 2 Dashboard.html Minutes shown with 2 decimals like Session View (112.11667 -> 112.12).
+FIX 3 Dashboard.html On phones the full student name wraps instead of being cut ("Alya Ha...").
+FIX 4 Calc.gs / Stats.gs / DashboardServer.gs  Functions without a trailing "_" can be called by ANY visitor of a
+                    web-app page (google.script.run), so they now return only a short summary, never names/IDs:
+                    M9_recalculate, M9_checkSessionView, buildGroupReport, M11_fst11 (data stays in the "_" versions
+                    M9_recalculate_, M9_checkSessionView_, M10_buildGroupReport_).
+      Setup.gs      M10_selfTest reuses ONE scratch file (M10_SELFTEST_scratch) instead of a new file every run.
+Code.gs: same as the M11 zip (2 dashboard routes).   appsscript.json, main/: unchanged.
+Tests: m11 46/46 (7 new), m11_browser 32/32, m10 36/36, m9 9/9, m8 33/33, link 20/20.
+RENAME  Dashboard.gs -> DashboardServer.gs. Apps Script refuses a script and an HTML file with the same name;
+        the HTML page must stay "Dashboard" (HtmlService.createTemplateFromFile('Dashboard')).
+
+
+==================== M12 (added) ====================
+simulation/            (NEW) M12 Wokwi circuit + pin sheet + hardware test. Nothing in main/ or cloud/ was changed.
+  diagram.json         ESP32 DevKit V1, LCD 20x4 I2C 0x27, RTC 0x68 (Wokwi has no DS3231: its DS1307 answers on the same
+                       address; the SIMULATION firmware uses M3's mock clock anyway), green LED 25, red LED 26, buzzer 27,
+                       resistors 220 ohm. Pins are read from main/config.h by tools/verify_circuit.py.
+  hw_test/             M12 self-test, 6 cases (I2C scan, LEDs/buzzer, LCD 4x20, 3 clean boots, Wi-Fi, RTC). No pin numbers
+                       of its own: everything comes from config.h.
+  wokwi_projects/      full_system (all 22 main/ files, main.ino renamed sketch.ino) and hardware_test, ready to upload.
+  PIN_SHEET.md         pin map, real-build wiring sheet, R307 level note, parts check, 12-item wiring checklist.
+  enroll_20_students.txt  ENROLL + SCAN lines for the 20 students of the course Sheet.
+  tools/               verify_circuit.py (54 checks), build_wokwi_projects.py.
+  COMPILE_REPORT.txt   main/ compiled for ESP32 DevKit V1 on core 3.0.7 and 2.0.17: 0 errors, 88% / 77% of program space.
+Open points: plan PDF pin order (Buzzer 25 / Green 26 / Red 27) differs from config.h (Green 25 / Red 26 / Buzzer 27): the
+circuit follows config.h, M1 to decide.  Plan says 220 ohm, parts list 330 ohm.
+
+---------- M12 review (no code changed) ----------
+README_M12.md  Wokwi starts every Play with an empty flash: STORE FORMAT YES is done in the SAME run (no Play again),
+               enrolment + scans in one run; the 3 clean boots are 3 screenshots (counter stays 1/3 in Wokwi);
+               the shared Wokwi copy uses SYNC_KEY "change-me", only the demo owner's copy has the real key.
+Verified: verify_circuit.py 54/54 (4 warnings = plan PDF pin order + 220/330 ohm, config.h is right);
+          full_system = main/ byte-for-byte; libraries complete; main/ and cloud/ = M1_TO_M11_fixed.
+
+==================== FINAL (team decision: no Wokwi) ====================
+simulation/   Wokwi projects, diagram.json and tools/ removed. Kept: PIN_SHEET.md, hw_test/, enroll_20_students.txt,
+              README_M12.md (with a "READ FIRST" section for the real hardware), COMPILE_REPORT.txt.
+hw_test.ino   Wi-Fi check: scans first, prints the status code, 20 s limit.
+main/, cloud/ unchanged (= M1_TO_M11_fixed, the version running in your Apps Script).
+
+==================== M13 (added) ====================
+cloud/Regression.gs (NEW)    20 test students, 25 scenarios, Oracle sheet (Google Sheets formulas), M13_selfTest (6),
+                             M13_fst13 (FST-13, continues after Google's time limit), M13_runScenario. Runs on its own
+                             scratch file; the real M8 server code is pointed at it only inside the run.
+simulation/students_20.csv   the 20 test students (H2 7 / H3 7 / H4 6).
+main/sim_script.h (NEW)      SIMULATION-only scripted playback of the 25 scenarios (real speed / instant), SIM commands.
+                             Generated by simulation/tools/make_sim_script.js from Regression.gs.
+main/main.ino                handleSimulation() calls simUpdate() (SIMULATION only); includes sim_script.h.
+main/admin.cpp               SIM ... lines go to simScriptCommand() first (SIMULATION only).
+                             The real build (SIMULATION 0) contains none of the M13 code.
+cloud/tests/m13_test.js, mini_formula.js (NEW)   19/19: self-test, FST-13 25/25, 7 planted bugs caught.
+TEST_REPORT.md (NEW)         results + bug log M1-M13.
+No change to Code.gs, Calc.gs, Setup.gs, Stats.gs, DashboardServer.gs, Dashboard.html (no new deployment).
+
+==================== v2: LCD 16x2 + fixes (real hardware) ====================
+main/ui.h, main/ui.cpp   M7 for the LCD 16x2 I2C: UI_COLS 16, UI_ROWS 2, all 9 screens redesigned
+                         (idle "12-07  10:20:05" + "Place finger" / "WiFi:ON  Q:3" taking turns every 3 s;
+                         "CHECK IN   09:00" + name; "Already scanned"; "UNKNOWN FINGER"; "Mem:OK Q:37" / "WiFi:ON  S:25s";
+                         "ENROLL slot 5" / "Place finger 1/2"). UI self-test updated: 6/6.
+main/sim_script.h        regenerated (S24 name).
+simulation/hw_test       LCD 16x2 test text; new case 7: the R307 answers (real board only). 9 checks on the real board.
+simulation/PIN_SHEET.md  rewritten for the real parts: 16x2, resistors needed, R307 wires, contrast screw, 0x3F, battery.
+cloud/Code.gs  M8 v2.7   setting a session to Ready adopts the UNASSIGNED scans made up to 15 min before it
+                         (only rows the system marked "auto:", never a row the TA corrected). NEEDS A NEW DEPLOYMENT VERSION.
+cloud/Regression.gs      S24 now expects the early scan sent before Ready to count.
+cloud/tests/m13_test.js  + 4 direct M8 v2.7 checks, + 1 planted bug: 24/24.
+
+simulation/enroll_20_students.txt  rebuilt from the live Students tab (9 Dec 2026): Part A = 20 ENROLL lines for the
+                                   real board, Part B = the same with SCAN lines for SIMULATION. Checked: 20/20 saved.
+
+REAL-HARDWARE EDITION (11 Dec 2026)
+  main/config.h + simulation/hw_test/config.h: SIMULATION 0; pins Green 26, Red 27, Buzzer 25 (the team wiring plan)
+  main/sync_config.h + simulation/hw_test/sync_config.h: Wi-Fi = YOUR_WIFI_NAME / YOUR_WIFI_PASSWORD placeholders -> type yours
+  simulation/enroll_20_students.txt: Part A = the 20 real students
+
+13 Dec 2026 - BUZZER REMOVED
+  main/ui.h: new switch UI_BUZZER_ENABLED 0 (no buzzer; D25 is never touched).
+  main/ui.cpp: buzzerInit / buzzerSet do nothing when the switch is 0.
+  Feedback = LCD + green / red LED. To bring the buzzer back: UI_BUZZER_ENABLED 1.
+  Tested: real build compiles and runs; SELFTEST 7/7, FP 6/6, ATT 30/30, STORE 8/8, WIFI 7/7, UI 6/6, 16x2 bench 9/9.
+
+14 Dec 2026 - LOOP WARNING ON THE REAL BOARD
+  The real R307 takes ~200 ms per finger check, so every loop took ~201 ms and printed a warning.
+  config.h: MAX_LOOP_BUDGET_MS 200 -> 400, new LOOP_WARN_EVERY_MS 30000.
+  main.ino: slow-loop warning printed at most once per 30 s, with a count.
+  Tested: real build runs; SELFTEST 7/7, FP 6/6, ATT 30/30, STORE 8/8, WIFI 7/7, 16x2 bench 9/9.
+
+14 Dec 2026 - CONSOLE DIAGNOSTIC
+  admin.cpp: "Line too long" now shows the first 16 bytes received (hex) and says if they are fingerprint-sensor packets (EF 01).
+
+14 Dec 2026 - UPLOAD FIX (POST failed, HTTP 400)
+  sync.cpp doRequest(): Apps Script answers each POST with 302 to a googleusercontent echo URL.
+  The ESP32 HTTPClient follows it but re-sends Content-Length on the GET -> Google returns 400,
+  so the board never got the ack (the scan itself was stored). The POST now has redirects off,
+  reads the Location header and does a fresh GET on it. PULL is unchanged.
+  Tested: bench with a Google-like 302 (old code: HTTP 400, new code: stored + acked, queue 0);
+  SELFTEST 7/7, FP 6/6, ATT 30/30, STORE 8/8, WIFI 7/7, M13 bench 12/12, 16x2 bench 9/9, real build OK.
+
+14 Dec 2026 - SENSOR NOT FOUND AFTER A COLD POWER-ON
+  The R307 can still be starting when the ESP32 checks it at boot; the old code then gave up for good
+  (sensor light flashed once at power-on, then never again).
+  fingerprint.cpp: start-up asks the sensor up to 4 times; new fpTryReconnect() retries every 5 s while missing.
+  fingerprint.h: FP_INIT_ATTEMPTS, FP_INIT_RETRY_GAP_MS, FP_RECONNECT_EVERY_MS, fpTryReconnect().
+  main.ino: calls fpTryReconnect() in loop() and marks FP OK when the sensor answers.
+  Tested: late-sensor bench (FP FAILED -> "Sensor found again" -> FP OK, scanning resumes); full regression passes.

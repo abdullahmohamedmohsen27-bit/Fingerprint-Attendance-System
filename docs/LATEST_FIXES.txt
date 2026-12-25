@@ -1,0 +1,226 @@
+v6.3 (23 Dec 2026) - Wi-Fi says WHY it does not connect
+  sync.cpp: before each retry it prints "not found" (wrong name / 5 GHz / too far) or "refused" (password);
+  warns when sync_config.h still says YOUR_WIFI_NAME; new command WIFI SCAN lists the 2.4 GHz networks the
+  board sees and says if yours is among them. Real ESP32 compile: 88% flash, 59 296 bytes globals. Board tests again.
+
+v6.2 (23 Dec 2026) - "[M1] NOT ENOUGH MEMORY for the student lists" at start (v6.1)
+  v6.1 took the lists from the heap in global initializers, which run BEFORE setup(): at that moment part of the
+  RAM still holds the ESP32's start-up stacks, so the 60 KB block was refused. v6.2 takes them at the start of
+  setup() (after start-up), the student list in 4 blocks of 14 KB, and the record is 56 bytes (no padding).
+  Checked in Espressif's ESP32 emulator (QEMU esp_develop_9.2.2) with the image built by the real compiler
+  (arduino-esp32 3.3.12): v6.1 prints exactly the NOT ENOUGH MEMORY line the board showed; v6.2 prints
+  "Memory before the lists: 259 KB free, largest block 107 KB / after: 175 KB free" and goes on to M7, M5, M3,
+  M2, M6 (the emulator has no Wi-Fi radio, LCD or sensor, so it stops at Wi-Fi start there - a real board does not).
+
+v6.1 (23 Dec 2026) - BOARD MEMORY FIX (Arduino IDE: "dram0_0_seg overflowed by 22680 bytes")
+  The 999-student lists (60 KB students + 12 + 12 + 4 KB states) were fixed (static) memory; the ESP32 keeps only
+  ~124 KB for that. They now come from the heap once at start (admin.cpp, attendance.cpp, storage.cpp); the board
+  prints "[M1] Free memory: ... KB" at start, or "NOT ENOUGH MEMORY" and stops if the heap were too small.
+  Checked with the REAL ESP32 compiler (arduino-esp32 3.3.12, toolchain esp-x32 2601, board "ESP32 Dev Module"):
+  Sketch uses 1 161 264 bytes (88%), global variables 59 280 bytes (18%). Before: did not link.
+  All board tests again: SELFTEST 7/7, FP 6/6, ATT 30/30, STORE 8/8, WIFI 7/7, LCD 9/9, M13 12/12, 999-student
+  end-to-end 17/17, v4 -> v6 flash move 7/7, real sensor driver 5/5, both boards against v6 Sheet 4/4 + 4/4.
+
+M1_TO_M13 - PACKAGE v6 (20 Dec 2026): ALL SUBJECTS IN ONE SHEET, 2 BOARDS
+=========================================================================
+Math 3, Computer Architecture, AI, System Analysis, Data Structure, Report Writing - one Google Sheet.
+Every TA uploads his own subject; the other subjects are never touched. A student is one person (his ID),
+enrolls his finger once per board, and has one group in each of his subjects. Repeaters (level 3 / 4,
+older IDs) are simply on the lists of the subjects they repeat.
+
+HOW TO USE
+  1. Once: menu M8 Attendance -> All subjects: set up
+  2. Each TA: Import class list (Excel / CSV)... -> "Subject of this list": pick it, or "+ New subject..."
+     and type its name (code made for you: Math 3 -> MATH3, Computer Architecture -> CA) -> Preview -> Import.
+  3. Boards: 999 people each. The Sheet puts whole groups on board 1 or 2 (a group name such as A1 uses the same
+     board in every subject; new lists are split about half / half so each board keeps room). Each board pulls
+     only its people (WIFI PULL), then ENROLL ALL <group>. "Start fresh": board 1 replaces the 20 old H2 test
+     students by itself at the first WIFI PULL (their old fingerprints are removed).
+  4. Each lecture: tab Lectures -> row = subject + group, column = week -> Ready ... Closed.
+     Column Board = which board to take to that room (change it + "All subjects: update boards").
+  5. Marks: tab "Att <code>" per subject (the TA's layout). Rule per subject in tab Subjects column C
+     (new subjects start with "50% of average"). Lecture View = one lecture. Dashboard: group "CA H2" etc.
+  Back-to-back lectures: a student checked in to lecture X who scans within X's time + 15 min is checking OUT
+  of X (even if the next lecture has started); his next scan is IN to the next one.
+
+FILES CHANGED IN v6
+  cloud/Subjects.gs   NEW   subjects, people, enrollments, lectures with boards, scans by person + subject group,
+                            pull per board (DEVICE_ID ...-01 / ...-02), Att tabs, Lecture View
+  cloud/Code.gs             routes scans / pulls / lecture changes to Subjects.gs once set up; 4 menu items
+  cloud/Import.gs           file reading shared (M10_parseFile_); a list with a subject goes to Subjects.gs
+  cloud/ImportDialog.html   "Subject of this list" (+ New subject)
+  cloud/DashboardServer.gs  all subjects; the lecture shown is one the chosen group scanned in
+  main/                     NOT changed (same as v5). Board 2 = the same code with DEVICE_ID "ESP32-02" (sync_config.h line 20)
+
+TESTS v6 (fictional lists for 6 subjects: 1196 people, 50 repeaters)
+  subjects 35/35 NEW (Math 3 untouched by the other uploads, one row per person, slots, pull per board,
+  2 lectures at once on 2 boards, same EventID from both boards, marks = oracle, back-to-back lectures,
+  re-upload / replace per subject, moving a group to board 2, dashboard, Lecture View, 999 limit, a whole term
+  of 2 subjects: 1104 lectures, 53 724 scans, 27 984 marks = oracle); upload window in Chromium 7/7 NEW;
+  both boards end-to-end against the real Code.gs 4/4 + 4/4 NEW; and again: weekly 36/36, import 28/28,
+  import windows 6/6 + 5/5, M8 33/33, M9 9/9, M10 36/36, M11 46/46, dashboard in Chromium 32/32, M13 24/24.
+
+TO INSTALL v6
+  Apps Script: add Subjects.gs; replace Code.gs, Import.gs, ImportDialog.html, DashboardServer.gs; Save.
+  Web app: Deploy -> Manage deployments -> pencil -> Version: New version -> Deploy (same link).
+  Board 1: nothing to upload if it already runs v5. Board 2: upload main/ with DEVICE_ID "ESP32-02".
+  Guide: All_Subjects_Guide_v6_EN.pdf / _AR.pdf
+
+=====================================================================
+EARLIER:
+M1_TO_M13 - PACKAGE v5 (20 Dec 2026): ALL GROUPS (A1..O3), WEEKS W1..W12, ONE BOARD
+=====================================================================================
+The TA's Excel ("merge CW": Group | Name | ID | Attendance Section W1..W12, groups A1..O3) is used as it is.
+Built ON TOP of v4: until you press "Weekly attendance: set up" the H2 sheet works exactly like v4.
+
+HOW IT WORKS NOW
+  1. Sheet: M8 Attendance -> Import class list (Excel / CSV)... -> the TA's file -> Preview -> Import.
+     2 header rows, the group row before each group and the W1..W12 marks are understood; rows with no group,
+     "need revised his id" or a repeated ID are skipped and listed. Full names stay in the Sheet.
+     More than 999 students: whole groups are left out from the first one that does not fit (real file: N1..O3);
+     or pick the groups to import (Ctrl/Cmd + click).
+  2. Sheet, once: M8 Attendance -> Weekly attendance: set up / update tabs
+     -> Lecture Control (row = group, column = W1..W12, dropdown Ready / Closed), Scans, Attendance Section, Group View.
+  3. Board: WIFI PULL (999 students come in pages of 40), GROUPS, LIST A1, ENROLL ALL A1 (one group per session).
+  4. Each lecture: Lecture Control -> row of the group, column of the week -> Ready ... Closed.
+     A scan joins the open lecture of the student's OWN group (15 min grace, 6 h cap, like before).
+  5. Attendance Section (the TA's layout) is rebuilt when a lecture is Closed:
+       1 = checked in AND out AND stayed >= X% of the group average (X = Settings!B2), 0 = not, blank = not held.
+       Weeks the system did not run keep the TA's own values (Imported_Marks).
+  !! Settings!B2 in your Sheet says "0% of average": set it to "50% of average" before the first real lecture.
+
+FILES CHANGED IN v5
+  main/config.h            MAX_STUDENTS 20 -> 999 (R307 holds 1000 templates, ids 0..999; slot 0 unused)
+  main/types.h             student name/group are fixed-size text (60 bytes per student, no heap): 999 fit in RAM
+  main/* (all modules)     slot numbers are 16-bit (they were 8-bit: max 255)
+  main/storage.cpp         50 students per flash file (20 files) instead of one file per student; the first v5
+                           start moves the v4 files by itself (students, fingerprint flags, state, unsent scans)
+  main/fingerprint.cpp     the R307 index table is read once (4 replies) so "who has a finger" for 999 slots
+                           needs no sensor traffic; warns if a sensor holds fewer than 1000 templates
+  main/sync.cpp            roster pull in pages (from=..&max=40); the list is written to flash once per file
+  main/admin.cpp           ENROLL ALL <group>, LIST <group>, GROUPS; slot range 1..999
+  main/attendance.cpp, storage_test.cpp, sim_script.h   big test/RAM arrays on the heap; M13 playback keeps its 20
+  cloud/Weekly.gs   NEW    Lecture Control, Scans, Attendance Section, Group View, scans by group, marks (M9 engine)
+  cloud/Code.gs            999 slots, 3-digit slot in event ids, pull pages, hands over to Weekly.gs once set up,
+                           3 menu items
+  cloud/Import.gs          TA layout, full names, groups whole, group picking, W1..W12 saved, 999 rows
+  cloud/ImportDialog.html  pick several groups, v5 texts
+  cloud/DashboardServer.gs the live dashboard reads the weekly lectures once set up (group + date)
+  main/sync_config.h       NOT changed: keep yours (Wi-Fi)
+
+TESTS v5 (PC bench; the class file is FICTIONAL, same shape as the TA's)
+  Google: weekly 36/36 NEW (incl. a whole term: 22 814 scans, 468 lectures, every mark = independent oracle;
+          also run on the real TA file locally, not shipped), import dialog with the TA layout in Chromium 5/5 NEW,
+          import 28/28, dialog 6/6, M8 33/33, M9 9/9, M10 36/36, M11 46/46, dashboard in Chromium 32/32, M13 24/24.
+  Board:  end-to-end 999 students (pull 25 pages, GROUPS, LIST A1, ENROLL ALL A1, lecture A1-W1, marks, restart) 17/17 NEW,
+          v4 -> v5 flash move 7/7 NEW, real sensor driver with 999 slots 5/5 NEW, v4 end-to-end flow 19/19,
+          SELFTEST 7/7, FP 6/6, ATT 30/30, STORE 8/8, WIFI 7/7, LCD 9/9, M13 bench 12/12, real build OK.
+
+TO INSTALL v5
+  Apps Script: add Weekly.gs; replace Code.gs, Import.gs, ImportDialog.html, DashboardServer.gs; Save.
+  Web app (needed this time - doPost/doGet changed): Deploy -> Manage deployments -> pencil on the EXISTING
+          deployment -> Version: New version -> Deploy. NOT "New deployment" (that changes the URL).
+  Board:  copy main/ but keep YOUR sync_config.h; upload. First start prints
+          "[M5] v4 files moved to the v5 layout". Never STORE FORMAT YES / erase flash on a board with students.
+  Guide:  All_Groups_Guide_v5_EN.pdf / _AR.pdf
+
+=====================================================================
+EARLIER:
+M1_TO_M13 - PACKAGE v4 (19 Dec 2026): WHOLE CLASS AT ONCE
+==========================================================
+The TA asked: add the whole class from one Excel sheet instead of typing every student.
+
+HOW TO ADD A CLASS NOW (2 steps instead of 20 ENROLL lines)
+  1. In the Google Sheet: menu  M8 Attendance -> Import class list (Excel / CSV)...
+     Choose the .xlsx / .csv file -> Preview -> Import.
+     (No internet in the dialog? Paste the Excel into a tab named "Import" and use
+      M8 Attendance -> Import from the "Import" tab.)
+  2. On the board (Serial Monitor, 115200, New Line):
+       WIFI PULL      the board creates every student from the Sheet ("[M6] Pull OK: ... 20 added")
+       ENROLL ALL     the LCD shows each student's slot + name; the student places the SAME finger twice;
+                      the next student follows by itself. FP CANCEL = skip this student, ENROLL STOP = end.
+     LIST shows who still has no fingerprint (Finger = NO). Run ENROLL ALL again for the missing ones.
+  A fingerprint cannot come from Excel: every student still has to touch the sensor once. Only the typing is gone.
+
+FILES CHANGED IN v4
+  cloud/Import.gs  NEW        reads the list, finds the columns by their header (StudentID / ID / الرقم ...,
+                              FullName / Name / الاسم ..., Group / Section / المجموعة ..., First + Last name joined),
+                              cleans every value to the board's rules, writes Students rows 2..21.
+                              A student already in the sheet keeps HIS row and HIS FingerprintID; new students
+                              get empty rows and the lowest free FingerprintID. "Replace" never removes a student
+                              who has scans or marks. Weekly Marks names follow; marks never move.
+  cloud/ImportDialog.html NEW the upload window (Excel / CSV, preview table, template download).
+  cloud/Code.gs               2 menu items only (onOpen). The web app does NOT need a new deployment.
+  main/sync.cpp               the roster pull now CREATES students the board does not know (name, ID, group,
+                              no fingerprint). A slot that changes to another student loses its old fingerprint
+                              (it must never count for the new one). Students are never deleted from the Sheet side.
+  main/admin.cpp              ENROLL <slot> (details from the Sheet), ENROLL ALL, ENROLL STOP;
+                              LIST has a Finger column; the full ENROLL <slot> <ID> <group> <name> still works.
+  main/fingerprint.cpp/.h     no attendance scans while ENROLL ALL runs (fpPauseScanning).
+  main/ui.cpp/.h              the LCD shows "5 Mostafa Mostafa" while that student enrolls, and
+                              "NEXT: slot 6 / <name>" between two students.
+
+TESTS v4 (all on the PC bench)
+  Google: Import 28/28 (new), import dialog in Chromium with a real .xlsx 6/6 (new),
+          M8 33/33, M9 9/9, M10 36/36, M11 46/46, M13 24/24 (FST-13 25/25).
+  Board:  end-to-end import -> WIFI PULL -> ENROLL ALL -> scans in ScanLog 19/19 (new),
+          SELFTEST 7/7, FP 6/6, ATT 30/30, STORE 8/8, WIFI 7/7 (case 7 now checks the new roster rule
+          on free slots only), LCD 16x2 bench 9/9, M13 bench 12/12, real build OK.
+
+TO INSTALL v4
+  Google Sheet: Extensions -> Apps Script: add the files Import.gs and ImportDialog.html (File + -> Script /
+                HTML, exact names), replace Code.gs, Save. Reload the Sheet: the M8 Attendance menu shows the
+                2 Import items. No new web-app deployment is needed.
+  Board:        copy your Wi-Fi name/password into main/sync_config.h lines 12-13 (and your LED pins if
+                changed), upload main/main.ino. Students and fingerprints already on the board stay.
+
+=====================================================================
+EARLIER: FINAL PACKAGE v3 (15 Dec 2026)
+Everything found while testing on the real board is fixed in this package.
+
+FILES CHANGED SINCE THE FIRST HARDWARE PACKAGE (all in main/):
+  1. ui.h / ui.cpp        Buzzer removed: UI_BUZZER_ENABLED 0 (D25 is never used).
+                          Feedback = LCD + green / red LED. Set it to 1 to bring a buzzer back.
+  2. config.h / main.ino  "Loop took 201 ms" flood fixed: the real R307 needs ~200 ms per check,
+                          budget is now 400 ms and a slow-loop warning prints at most once per 30 s.
+  3. admin.cpp            "Line too long" now shows the bytes that arrived, to find a wire on TX0/RX0.
+  4. sync.cpp             Upload fix: "POST failed, HTTP 400" - Google's redirect is now followed
+                          by hand, so the board gets its confirmation and the queue empties (Q:0).
+  5. fingerprint.cpp/.h   Sensor not found after a cold power-on: start-up asks the R307 4 times,
+     + main.ino           then retries every 5 s ("[M2] Sensor found again"), no restart needed.
+
+NEW TOOLS:
+  tools/R307_check/R307_check.ino   Upload alone to test whether the R307 / ESP32 / wiring is the problem.
+                                    Tries both pin orders and 5 speeds and prints a verdict. Then upload main.ino again.
+  tools/ESP32_pin_check/ESP32_pin_check.ino
+                                    Tests the ESP32's own RX2/TX2 pins WITHOUT the sensor: unplug the R307 at the
+                                    sensor end, put one jumper RX2<->TX2, upload, expect "LOOPBACK OK" every second
+                                    (and "NOTHING BACK" when the jumper is removed). Then upload main.ino again.
+
+UPDATE 15 Dec 2026 - R307 REPLACED:
+  The first R307 gave "no answer" on every pin order and speed while ESP32_pin_check gave LOOPBACK OK,
+  so the ESP32 and the code were fine and the sensor was replaced. No code change was needed;
+  config.h lines 25-27 now spell out the crossed wiring. With a new sensor:
+    1. Wire it by pin NAME (see PINS below). Leave pin 5 Touch and pin 6 3.3V unconnected.
+    2. Upload tools/R307_check first: expect "RX=GPIO16 TX=GPIO17 @ 57600 ... FOUND".
+    3. Upload main/main.ino: expect "[M2] Sensor OK, templates stored: 0".
+    4. Do NOT run STORE FORMAT YES or DELETE. Enroll everyone again with the SAME lines from
+       enroll_20_students.txt ("Slot n already has <name> - it will be replaced" is expected):
+       the fingerprints lived inside the old sensor, the names/IDs are still on the ESP32.
+
+BEFORE UPLOADING main/main.ino:
+  - main/sync_config.h lines 12-13: your 2.4 GHz Wi-Fi name and password (inside the quotes).
+  - main/config.h lines 42-43: LED pins (green 26, red 27). Change them if your LEDs are on other pins.
+  - Google Sheet, Settings B2: "50% of average".
+
+PINS (labels printed on the 30-pin ESP32):
+  R307 pin 1 5V -> VIN | pin 2 GND -> GND | pin 3 TXD -> RX2 (GPIO16) | pin 4 RXD -> TX2 (GPIO17)
+  R307 pin 5 Touch and pin 6 3.3V -> not connected. Colours differ between cables: go by the pin names.
+  LCD + DS3231 SDA -> D21, SCL -> D22 | LCD VCC -> VIN | DS3231 VCC -> 3V3 | all GND -> GND
+  Green LED -> D26, red LED -> D27 (each with a 220-330 ohm resistor)
+  NOTHING on TX0, RX0, D0, D2, D12, D15, EN.
+
+TESTED (PC test bench, these exact files):
+  real-hardware build compiles and runs; SELFTEST 7/7, FP 6/6, ATT 30/30, STORE 8/8, WIFI 7/7,
+  M13 firmware bench 12/12, LCD 16x2 bench 9/9, Google-redirect upload test, late-sensor reconnect test.
+  Google side: FST-13 25/25 (server M8-2.7).
